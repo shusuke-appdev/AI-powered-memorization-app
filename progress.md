@@ -178,3 +178,7 @@
 - [ ] auth.py / storage.py のType Hints追加
 - [ ] DB操作・エクスポートの統合テスト追加
 - [ ] Streamlit実機での全タブ動作確認
+
+## 2026-12-15 Codex運用
+
+AGENTS.mdにWeb版とPython版の検証経路を明記。共通データの変更時は両方を確認する。
