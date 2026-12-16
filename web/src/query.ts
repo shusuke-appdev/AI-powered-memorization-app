@@ -7,7 +7,7 @@ export function useStudyQuery<T>(action: string, payload: object = {}, enabled =
   const key = JSON.stringify([action,body,revision]);
   const [result,setResult] = useState<{key:string;data?:T;error?:string}>();
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {setResult(undefined);return;}
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void api<T>(action,JSON.parse(body),controller.signal).then(

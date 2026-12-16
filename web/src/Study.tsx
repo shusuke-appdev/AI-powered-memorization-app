@@ -114,7 +114,7 @@ function DailyCard({item,onSave,onRefresh}: {
   }
 
   return <section aria-label="出題カード">
-    <p className="step-line">{active ? `穴 ${position+1} / ${order.length}` : 'カード単位'} · {order.filter(key => item.grades[key] !== undefined).length}件 保存済み</p>
+    <p className="step-line" aria-live="polite">{active ? `穴 ${position+1} / ${order.length}` : 'カード単位'} · {order.filter(key => item.grades[key] !== undefined).length}件 保存済み</p>
     <Question title={item.title} category={item.category} rank={item.rank} layout={item.layout}
       kind={item.card_type} answer={item.answer} hole={active} open={open} heading={heading}/>
     {error && <p role="alert" className="notice">{error}</p>}
@@ -216,12 +216,13 @@ export function DailyPage({review,onSave,load}: {
     <header className="page-title"><div><h1>本日のノルマ</h1><p>{review.day}</p></div></header>
     <div className="progress-line">
       <progress aria-label="本日の復習進捗" value={review.completed} max={review.total || 1}/>
-      <span>{review.completed} / {review.total} 件 · 残り {review.remaining} / {review.holes} 穴</span>
+      <span aria-live="polite">{review.completed} / {review.total} 件{review.holes>0 && <> · 残り {review.remaining} / {review.holes} 穴</>}</span>
     </div>
     {review.next_review && <p className="muted">前回確定した原文の次回復習日 {review.next_review}</p>}
     {item ? <DailyCard key={`${item.day}:${item.card_id}:${item.version}:${refresh}`} item={item} onSave={onSave}
       onRefresh={async () => {await load();setRefresh(value => value+1);}}/> : <>
       <h2>{review.total ? '本日のノルマ完了' : '今日の割当はありません'}</h2>
+      {!review.total && !review.unassigned && <p className="muted">新しいカードを追加するか、自由演習で復習できます。</p>}
       {review.unassigned > 0 && <p>本日の割当に含まれていない期限到来済みの原文が {review.unassigned} 件あります。</p>}
       <div className="actions">
         {(review.retry_count > 0 || retryError) && <button className="primary" disabled={fetching} onClick={() => void openRetry()}>

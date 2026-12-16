@@ -72,6 +72,7 @@ export function StatsPage() {
   }
 
   const value = stats.data;
+  const graded = value ? value.correct+value.partial+value.missed : 0;
   return <>
     <header className="page-title"><div><h1>統計</h1><p>直近30日の日次演習</p></div></header>
     {stats.loading && <p role="status">統計を読み込み中…</p>}
@@ -83,7 +84,12 @@ export function StatsPage() {
         <div><dt>期日を過ぎた対象</dt><dd>{value.due}</dd></div>
         <div><dt>評価した穴</dt><dd>{value.correct+value.partial+value.missed}</dd></div>
       </dl>
-      <p>◯ {value.correct}　△ {value.partial}　× {value.missed}</p>
+      {graded>0 ? <>
+        <div className="grade-bar" aria-hidden="true">
+          {[value.correct,value.partial,value.missed].map((n,i)=><span key={i} style={{width:(100*n/graded)+'%'}}/>)}
+        </div>
+        <p className="grade-key">◯ 正解 {value.correct}　△ 不十分 {value.partial}　× 忘れた {value.missed}</p>
+      </> : <p className="muted">評価を保存すると、ここで結果を確認できます。</p>}
       {value.weak.length > 0 && <section className="secondary-section">
         <h2>最近の弱点</h2>
         <ul>{value.weak.map((row,index) => <li key={index}>{row.category} · {row.title || '無題'}</li>)}</ul>
@@ -91,6 +97,8 @@ export function StatsPage() {
     </>}
     <section className="secondary-section">
       <h2>バックアップ</h2>
+      <p className="muted">学習履歴も残すには完全バックアップを選んでください。CSVはカード一覧用です。</p>
+      {busy && <p role="status">データを処理しています…</p>}
       <div className="actions">
         <button disabled={busy} onClick={() => void download(false)}>完全バックアップ（JSON）</button>
         <button disabled={busy || !value?.active} onClick={() => void download(true)}>カード一覧（CSV）</button>
@@ -102,6 +110,7 @@ export function StatsPage() {
         {backup.plan.warnings.map(warning => <p key={warning}>{warning}</p>)}
         <button className="primary" disabled={busy || (!backup.plan.cards && !backup.plan.sources && backup.plan.mode !== 'restore')}
           onClick={() => void importData()}>取り込む</button>
+        <button disabled={busy} onClick={()=>{setBackup(null);setError('');}}>取り込みをやめる</button>
       </div>}
       {error && <p role="alert" className="notice">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}

@@ -2,81 +2,18 @@
 
 ## 本番Web版
 
-[暗記カードを開く](https://memorization-web.shusukekitaoka1635.workers.dev)。招待済みGoogleアカウントでログインします。[利用ガイド](USER_GUIDE.md) と [Web版の開発・配信](web/README.md) を参照してください。以下は旧Streamlit版の開発情報です。
+[暗記カードを開く](https://memorization-web.shusukekitaoka1635.workers.dev)。招待済みGoogleアカウントでログインします。[利用ガイド](USER_GUIDE.md) と [Web版の開発・配信](web/README.md) を参照してください。
 
-法律学習向けの穴埋め式フラッシュカードアプリです。Streamlit で画面を構成し、Supabase PostgreSQL にユーザー、原文カード、暗記カード、セッションを保存します。カード生成は、ユーザーが `【】` で穴埋め箇所を指定する手動フローです。Gemini API とアプリ内AI機能は使用しません。
+## 構成
 
-原文単位で復習する新Web版は [web](web/README.md) にあります。公開中のStreamlit版から切り替える場合は、データの保全と移行手順を先に確認してください。
+法律の学習向けに、原文の `【】` で指定した語句を出題する。学習・編集・統計・復元は `web/` の React アプリで扱う。Web版は Google 認証を使い、Supabase の `study_api` が利用者別のデータを管理する。
 
-## 主な機能
+- Web版の学習単位は原文または単独カード。日次の出題と評価は `study_private.assignments` に保存する。
+- `app.py` は旧URLからWeb版への案内専用。ログインやDB接続は行わない。
+- Python 3.12 の運用スクリプト、移行、旧データの保存契約と検証は維持する。旧版の `daily_assignments` は削除しない。
+- ローカルでの検証は `.venv\Scripts\python.exe scripts\check.py` と、web/ での `npm test`、`npm run build`、`npm run test:browser`。ブラウザー検証は Chromium を用意して架空データで行う。
 
-- ログイン画面で登録済みユーザーを選択するログイン
-- `【】` マーカーによる穴埋めカード生成
-- 規範、判例、類型、知識のカードタイプ管理
-- 民法、商法、刑法、憲法、行政法、民事訴訟法、刑事訴訟法、その他のカテゴリ管理
-- A+ から C までの重要度ランク
-- SM-2 ベースの復習間隔計算
-- 日次ノルマ、科目ラウンドロビン、重要度、苦手度、期限を考慮した出題選択
-- 日次ノルマ割当のDB保存（`daily_assignments` 適用後）
-- 原文カードと暗記カードの紐づけ管理
-- 原文単位のお気に入り
-- カード編集、削除、原文からの再生成
-- 統計表示とJSON/CSVエクスポート/インポート
-- ダークモードとモバイル向けCSS
-
-## 技術スタック
-
-- Python 3.12
-- Streamlit
-- Supabase Python client
-- PostgreSQL on Supabase
-- Plotly / pandas
-- pytest / ruff
-
-## セットアップ
-
-```powershell
-python -m pip install -r requirements.txt -c constraints.txt
-
-$env:SUPABASE_URL = "https://xxx.supabase.co"
-$env:SUPABASE_KEY = "eyJ..."
-
-streamlit run app.py
-```
-
-Streamlit Cloud では `Settings` から次のSecretsを設定します。
-
-```toml
-SUPABASE_URL = "https://xxx.supabase.co"
-SUPABASE_KEY = "eyJ..."
-```
-
-## 主要ファイル
-
-```text
-app.py                     Streamlitアプリの入口、認証判定、タブ構成
-auth.py                    ユーザー、ノルマ、セッション管理
-database.py                Supabase接続と接続エラー処理
-storage.py                 単一行CRUDとトランザクションRPC呼び出し
-config.py                  カテゴリ、カードタイプ、ランク、アルゴリズム定数
-export_import.py           JSON/CSVの変換ロジック
-stats.py                   学習統計の計算
-pages/                     Streamlit画面
-use_cases/                 複数DB書き込みをまとめるユースケース
-services/review_service.py SM-2と日次出題選択
-services/card_service.py   穴埋めカード生成とハイライト
-services/time_service.py   日本時間基準の日付ヘルパー
-styles/                    CSS
-tests/                     ロジックテスト
-.github/workflows/ci.yml   ruff / pytest のCI
-scripts/live_smoke.py      Supabase接続のサービス層スモークテスト
-scripts/backup_user_data.py 秘密情報を除いた移行前論理バックアップ
-supabase/migrations/       Supabase CLI管理の差分マイグレーション
-supabase/database/         db pullで取得した現行public schemaの宣言的スナップショット
-migration_*.sql            CLI移行前から存在する旧差分SQL（再適用しない）
-```
-
-## データモデル概要
+## 互換用データモデル概要
 
 ### users
 
@@ -142,18 +79,6 @@ migration_*.sql            CLI移行前から存在する旧差分SQL（再適�
 | position | 当日の出題順 |
 | completed_at | 完了時刻 |
 | quality | 自己評価 |
-
-## 検証
-
-通常は次を使います。
-
-```powershell
-ruff format --check .
-ruff check .
-pytest tests -p no:cacheprovider -q
-```
-
-環境構築と既知の検証課題は `DEVELOPMENT.md` と `CODE_AUDIT.md` を参照してください。
 
 ## 関連資料
 

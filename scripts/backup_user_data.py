@@ -30,10 +30,24 @@ def main() -> None:
     from export_import import export_cards_json
     from storage import load_cards, load_source_cards
 
-    users_result = (
-        get_supabase().table("users").select("id, username, daily_quota").execute()
-    )
-    users = users_result.data or []
+    client = get_supabase()
+    users = []
+    while True:
+        page = (
+            client.table("users")
+            .select("id, username, daily_quota")
+            .order("id")
+            .range(len(users), len(users) + 499)
+            .execute()
+            .data
+        )
+        if page is None:
+            raise RuntimeError("利用者一覧の取得に失敗しました。")
+        if not page:
+            break
+        if users and page[0]["id"] <= users[-1]["id"]:
+            raise RuntimeError("利用者一覧のページ順が不正です。")
+        users.extend(page)
     payload = {
         "format": "memorization-app-logical-backup-v1",
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -58,11 +72,13 @@ def main() -> None:
 
     output_dir = Path(".states")
     output_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output_path = output_dir / f"pre_migration_backup_{timestamp}.json"
     content = json.dumps(payload, ensure_ascii=False, indent=2)
-    output_path.write_text(content, encoding="utf-8")
-    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    encoded = content.encode("utf-8")
+    with output_path.open("xb") as stream:
+        stream.write(encoded)
+    digest = hashlib.sha256(encoded).hexdigest()
     print(
         f"BACKUP_OK path={output_path} users={len(users)} "
         f"sources={source_count} cards={card_count} sha256={digest}"
