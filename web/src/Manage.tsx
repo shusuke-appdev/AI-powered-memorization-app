@@ -1,3 +1,4 @@
+import {Library,type ManageRow} from './Library.tsx';
 import {useEffect, useRef, useState} from 'react';
 import {api, message} from './api.ts';
 import {generate, matchesVariant, noBlanks, ranks, subjects, tagsFrom, types, variantFromLayout} from './cards.ts';
@@ -39,6 +40,7 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
   const [answer,setAnswer] = useState(orphan?.answer ?? '');
   const [draft,setDraft] = useState<Variant[]>([]);
   const [index,setIndex] = useState(0);
+  const [draftChanged,setDraftChanged] = useState(false);
   const [editing,setEditing] = useState(false);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -59,7 +61,11 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
 
   function regenerate() {
     try {
-      setDraft(generate(text,meta.card_type));
+      // Reopening a saved layout must not regenerate away individual corrections.
+      const reuse = source && text===source.source_text && meta.card_type===source.card_type
+        && linked.length>0 && linked.every(card=>card.study_layout?.length);
+      setDraft(reuse ? linked.map(card=>variantFromLayout(card.study_layout!)) : generate(text,meta.card_type));
+      setDraftChanged(false);
       setIndex(0);
       setEditing(false);
       setError('');
@@ -70,6 +76,7 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
   }
 
   function replacePart(position: number, part: Segment) {
+    setDraftChanged(true);
     setDraft(list => list.map((card,i) => i === index
       ? variantFromLayout(card.layout.map((old,j) => j === position ? part : old)) : card));
   }
@@ -114,9 +121,10 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
         <button className="primary" disabled={!canSave || busy} onClick={() => void save('save_bundle')}>
           {busy ? '保存中…' : `全${draft.length}枚を保存`}
         </button>
-        <button disabled={busy} onClick={() => {setDraft([]);setError('');}}>編集に戻る</button>
+        <button disabled={busy} onClick={() => {if (!draftChanged || window.confirm("プレビューでの個別編集を破棄して原文に戻りますか？")) {setDraft([]);setError("");}}}>編集に戻る</button>
       </div>
       <p className="muted">引き継ぎ {used.size} · 新規 {draft.length-used.size} · 参照保管 {linked.length-used.size}</p>
+      {linked.length>used.size && <p className="notice">一致しない旧カードは参照用に残ります。個別に直した答えが新しいカードにも反映されているか確認してください。</p>}
       {error && <p role="alert" className="notice">{error}</p>}
       <div className="actions">
         <button disabled={!index} onClick={() => setIndex(index-1)}>前のカード</button>
@@ -159,9 +167,9 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
     </label>}
     <div className="actions sticky">
       {orphan ? <button className="primary" disabled={busy} onClick={() => void save('save_orphan')}>保存</button>
-        : <button className="primary" onClick={regenerate}>{source ? '再生成プレビュー' : 'カードを生成'}</button>}
-      {onlyMetadata && <button disabled={busy} onClick={() => void save('source_metadata')}>分類・タイトルを保存</button>}
-      {(orphan || source) && <button onClick={() => setArchive(value => !value)}>カードを保管</button>}
+        : <button disabled={busy} className="primary" onClick={regenerate}>{source ? '再生成プレビュー' : 'カードを生成'}</button>}
+      {onlyMetadata && <button disabled={busy} onClick={() => void save('source_metadata')}>分類・重要度・タグ・タイトルを保存</button>}
+      {(orphan || source) && <button disabled={busy} onClick={() => setArchive(value => !value)}>カードを保管</button>}
     </div>
     {archive && <div className="notice">
       <p>通常の演習から外し、内容と履歴を参照用に保管します。</p>
@@ -171,10 +179,6 @@ export function CardEditor({edit,cards,tagOptions,done,cancel,setDirty}: {
   </section>;
 }
 
-type ManageRow = {
-  id:string; source:boolean; title:string | null; category:string | null; card_type:string | null;
-  study_tags:string[]; caption:string; card_count:number; rank:string; favorite:boolean;
-};
 type Listing = {total:number; archives:number; items:ManageRow[]};
 type Detail = {source:Source | null; cards:Card[]};
 type Archive = {id:string; title:string | null; rank:string | null};
@@ -194,6 +198,8 @@ export function ManagePage({add,setDirty}: {add?:boolean;setDirty:(value:boolean
   const [query,setQuery] = useState('');
   const [subject,setSubject] = useState('');
   const [type,setType] = useState('');
+  const [expanded,setExpanded] = useState(false);
+  const [rank,setRank] = useState('');
   const [sort,setSort] = useState('title');
   const [page,setPage] = useState(0);
   const [archivePage,setArchivePage] = useState(0);
@@ -202,7 +208,7 @@ export function ManagePage({add,setDirty}: {add?:boolean;setDirty:(value:boolean
   const [error,setError] = useState('');
   const [changing,setChanging] = useState('');
   const pending = useRef(false);
-  const list = useStudyQuery<Listing>('manage_list',{query,subject,type,sort,offset:page*PAGE_SIZE},!add,query ? 220 : 0);
+  const list = useStudyQuery<Listing>('manage_list',{query,subject,type,rank,sort,offset:page*PAGE_SIZE},!add,query ? 220 : 0);
   const archives = useStudyQuery<Archive[]>('archive_list',{offset:archivePage*PAGE_SIZE},archived && !selection);
   const detail = useStudyQuery<Detail>('manage_detail',{id:selection && selection !== 'new' ? selection.id : null},!!selection && selection !== 'new');
   const options = useStudyQuery<{tags:{category:string;tag:string}[]}>('practice_options',{},!!selection);
@@ -259,13 +265,19 @@ export function ManagePage({add,setDirty}: {add?:boolean;setDirty:(value:boolean
       <button className="primary" onClick={() => setSelection('new')}>カードを追加</button></header>
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <p role="alert" className="notice">{error}</p>}
-    <div className="fieldset-grid">
-      <label className="field">キーワード<input type="search" value={query} onChange={event => {setQuery(event.target.value);setPage(0);}}/></label>
+    <div className="fieldset-grid library-filters" data-expanded={expanded}>
+      <label className="field">キーワード<input type="search" placeholder="タイトル・本文・タグ" value={query} onChange={event => {setQuery(event.target.value);setPage(0);}}/></label>
+      <button className="toggle-filters" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+        {expanded?'条件を閉じる':'絞り込み'+(subject||type||rank||sort!=='title'?'中':'')}
+      </button>
       <label className="field">科目<select value={subject} onChange={event => {setSubject(event.target.value);setPage(0);}}>
         <option value="">全科目</option>{subjects.map(value => <option key={value}>{value}</option>)}
       </select></label>
       <label className="field">タイプ<select value={type} onChange={event => {setType(event.target.value);setPage(0);}}>
         <option value="">全タイプ</option>{types.map(value => <option key={value}>{value}</option>)}
+      </select></label>
+      <label className="field">重要度<select value={rank} onChange={event=>{setRank(event.target.value);setPage(0);}}>
+        <option value="">すべて</option>{ranks.map(value=><option key={value}>{value}</option>)}
       </select></label>
       <label className="field">並び順<select value={sort} onChange={event => {setSort(event.target.value);setPage(0);}}>
         <option value="title">タイトル順</option><option value="favorite">お気に入り優先</option>
@@ -274,22 +286,11 @@ export function ManagePage({add,setDirty}: {add?:boolean;setDirty:(value:boolean
     </div>
     {list.loading && <p role="status">カードを読み込み中…</p>}
     {list.error && <p role="alert">{notice ? '保存済みです。表示を更新してください。' : list.error} <button onClick={list.refresh}>再読み込み</button></p>}
-    <ul className="library-list">
-      {list.data?.items.map(row => <li key={row.id}>
-        <div><span className="category">{row.category || 'その他'}</span>
-          <h2>{row.title || row.caption || '無題'}</h2>
-          <p>{row.rank} · {row.card_type ?? '旧形式'} · {row.card_count}枚
-            {row.study_tags.length > 0 && ` · ${row.study_tags.join('、')}`}</p>
-        </div>
-        <div className="actions">
-          <button disabled={!!changing} aria-pressed={row.favorite} onClick={() => void favorite(row)}>
-            {row.favorite ? '★ お気に入り' : '☆ お気に入り'}
-          </button>
-          <button onClick={() => setSelection({id:row.id,source:row.source})}>編集</button>
-        </div>
-      </li>)}
-    </ul>
-    {total === 0 && <p>条件に一致するカードがありません。</p>}
+    {!!list.data?.items.length && <Library items={list.data.items} setDirty={setDirty}
+      changing={!!changing} favorite={favorite} edit={row=>setSelection({id:row.id,source:row.source})}
+      saved={count=>{setNotice(count+'件を更新しました。');list.refresh();}}/>}
+    {total === 0 && <p>条件に一致するカードがありません。{(subject||type||rank||query) &&
+      <button onClick={()=>{setPage(0);setSubject('');setRank('');setType('');setQuery('');}}>検索条件を解除</button>}</p>}
     {total !== undefined && <Pages page={page} total={total} change={setPage}/>}
     {!!list.data?.archives && <section className="secondary-section">
       <button aria-expanded={archived} onClick={() => setArchived(value => !value)}>参照用カード（{list.data.archives}枚）</button>

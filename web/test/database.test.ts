@@ -37,6 +37,7 @@ async function schema() {
     '20261116071044_web_study_workspace',
     '20261119025151_study_experience',
     '20261119030016_study_active_target_index',
+    '20261216010000_ranked_review',
   ]) {
     try {
       await db.exec(await readFile(new URL(`migrations/${name}.sql`,root),'utf8'));
@@ -266,7 +267,7 @@ test('guarded replacement, owner isolation, source assignment, retries and resto
     assert.deepEqual(await asUser(db,signedIn,'daily'),assigned);
     const item = assigned.assignments[2];
     const slots = holes(item.layout);
-    assert.equal(slots.length,11);
+    assert.equal(slots.length,21);
     const first = Object.fromEntries(slots.slice(0,8).map((hole,i) => [hole.hole,i===0 ? 0 : 4])) as Assignment['grades'];
     await assert.rejects(asUser(db,signedIn,'evaluate',evaluate(item,first,true)),{code:'22023'});
     const partial = await asUser<Assignment>(db,signedIn,'evaluate',evaluate(item,first,false));
@@ -278,7 +279,7 @@ test('guarded replacement, owner isolation, source assignment, retries and resto
     const second = Object.fromEntries(slots.slice(8).map(hole => [hole.hole,4])) as Assignment['grades'];
     const saved = await asUser<Assignment>(db,signedIn,'evaluate',evaluate(partial,second,true));
     assert(saved.completed_at);
-    assert.equal(Object.keys(saved.grades).length,11);
+    assert.equal(Object.keys(saved.grades).length,21);
     assert.deepEqual(await asUser(db,signedIn,'evaluate',evaluate(partial,second,true)),saved);
     await assert.rejects(asUser(db,signedIn,'evaluate',evaluate(partial,{
       ...second,[slots[8].hole]:0,
@@ -305,4 +306,86 @@ test('guarded replacement, owner isolation, source assignment, retries and resto
   } finally {
     await db.close();
   }
+});
+
+test('ranked allocation, safe bulk edits, ownership and frozen assignments',async ()=>{
+  const db=await schema();
+  try {
+    const act=<T>(op:string,data:object={})=>asUser<T>(db,signedIn,op,data);
+    const ranks=['C','B','B+','A','A+'];
+    const expected=new Map<string,number>();
+    for (const size of [0,1,3,5,10]) for (const [index,rank] of ranks.entries()) {
+      const card_type=size?'規範':'知識';
+      const source_text=Array.from({length:size},(_,i)=>'説明【語'+i+'】').join('、')||'説明';
+      const {id}=await act<{id:string}>('save_bundle',{
+        title:rank+'-'+size,source_text,category:'民法',card_type,rank,tags:['旧'],
+        variants:generate(source_text,card_type),
+      });
+      expected.set(id,Math.ceil(size*(index+1)/5));
+    }
+    await act('quota',{quota:25});
+    const daily=await act<Daily>('daily');
+    assert.equal(daily.assignments.length,25);
+    for(const item of daily.assignments){
+      const slots=holes(item.layout);
+      assert.equal(slots.length,expected.get(item.target_id),item.title);
+      assert.equal(item.answer,slots.map(h=>h.answer).join(' / '));
+      assert.equal(new Set(slots.map(h=>h.hole)).size,slots.length);
+    }
+    type Row={id:string;source:boolean;study_version:string;rank:string;study_tags:string[];title:string};
+    const list=async()=> (await act<{items:Row[]}>('manage_list',{rank:'B'})).items;
+    const rows=await list();
+    assert.equal(rows.length,5);
+    const current=rows.find(row=>row.title==='B-10')!;
+    const item=daily.assignments.find(a=>a.target_id===current.id)!;
+    const first=holes(item.layout)[0].hole;
+    const partial=await act<Assignment>('evaluate',evaluate(item,{[first]:0},false));
+    const change={request_id:crypto.randomUUID(),items:rows,rank:'A+',add:['重点','重点'],remove:['旧']};
+    await assert.rejects(asUser(db,otherAuth,'bulk_metadata',change),{code:'40001'});
+    await assert.rejects(act('bulk_metadata',{...change,items:[rows[0],{...rows[1],study_version:crypto.randomUUID()}]}),{code:'40001'});
+    assert.deepEqual(await list(),rows);
+    assert.equal(await act('bulk_metadata',change),5);
+    assert.equal(await act('bulk_metadata',change),5);
+    assert.equal((await list()).length,0);
+    const after=await act<{items:Row[]}>('manage_list',{rank:'A+'});
+    assert.deepEqual(after.items.find(row=>row.id===current.id)?.study_tags,['重点']);
+    assert.deepEqual((await act<Daily>('daily')).assignments.find(a=>a.target_id===current.id),partial);
+    const rest=Object.fromEntries(holes(item.layout).slice(1).map(h=>[h.hole,4])) as Assignment['grades'];
+    await act('evaluate',evaluate(partial,rest,true));
+    await db.exec(`update study_private.assignments set day=day-1;
+      update study_private.targets set next_review=study_private.today()`);
+    const next=await act<Daily>('daily');
+    assert.equal(holes(next.assignments.find(a=>a.target_id===current.id)!.layout).length,10);
+  } finally {await db.close();}
+});
+
+test('manual corrections survive expansion, weak and unseen slots rotate',async ()=>{
+  const db=await schema();
+  try {
+    const src='本文【甲】【乙】【丙】【丁】【戊】';
+    const variants=generate(src,'規範');
+    for(const v of variants){
+      v.layout[0]='訂正済み';
+      v.layout[1]={hole:1,answer:'訂正'};
+    }
+    const {id}=await asUser<{id:string}>(db,signedIn,'save_bundle',{
+      title:'訂正',source_text:src,rank:'C',category:'民法',card_type:'規範',variants,
+    });
+    const day=async()=> (await asUser<Daily>(db,signedIn,'daily')).assignments[0];
+    const first=await day();
+    assert.deepEqual(first.layout.slice(0,2),['訂正済み',{hole:1,answer:'訂正'}]);
+    await asUser(db,signedIn,'evaluate',evaluate(first,{1:0},true));
+    async function advance(){
+      await db.query('update study_private.assignments set day=day-1 where day=study_private.today() and target_id=$1',[id]);
+      await db.query('update study_private.targets set next_review=study_private.today() where id=$1',[id]);
+    }
+    await advance();
+    const second=await day();
+    assert.equal(holes(second.layout)[0].hole,2);
+    assert.equal(second.layout[1],'訂正');
+    await asUser(db,signedIn,'evaluate',evaluate(second,{2:4},true));
+    await db.exec('update study_private.assignments set day=day-1 where day=study_private.today()-1');
+    await advance();
+    assert.equal(holes((await day()).layout)[0].hole,1);
+  } finally {await db.close();}
 });

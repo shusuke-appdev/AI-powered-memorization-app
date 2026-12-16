@@ -90,27 +90,28 @@ function ReviewWorkspace({revision}: {revision:number}) {
 
 function Settings({close,saved}: {close: () => void; saved: () => void}) {
   const quota = useStudyQuery<number>('quota_view');
-  const [value,setValue] = useState<number>();
+  const [value,setValue] = useState<string>();
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   async function save() {
     if (busy) return;
     setBusy(true);
     setError('');
-    try {await api('quota',{quota:value ?? quota.data});saved();close();}
+    try {await api('quota',{quota:Number(value ?? quota.data)});saved();close();}
     catch (err) {setError(message(err));}
     finally {setBusy(false);}
   }
   return <section className="settings" aria-label="設定">
-    <h2>復習の設定</h2>
+    <div className="panel-head"><h2>復習の設定</h2><button disabled={busy} onClick={close}>設定を閉じる</button></div>
     {quota.loading && <p role="status">設定を読み込み中…</p>}
     {quota.error && <p role="alert">{quota.error} <button onClick={quota.refresh}>再読み込み</button></p>}
     {quota.data !== undefined && <form onSubmit={event => {event.preventDefault();void save();}}>
-      <label className="field">1日の上限（原文・単独カード）
+      <label className="field">1日の上限（1〜100件）
         <input required min={1} max={100} type="number" value={value ?? quota.data}
-          onChange={event => setValue(Number(event.target.value))}/>
+          onChange={event => setValue(event.target.value)}/>
       </label>
-      <button className="primary" disabled={busy}>上限を保存</button>
+      <p className="muted">原文または単独カードを1件と数えます。重要度が高いほど、1件で解く穴が増えます。</p>
+      <button className="primary" disabled={busy}>{busy?'保存中…':'上限を保存'}</button>
     </form>}
     {error && <p role="alert" className="notice">{error}</p>}
   </section>;
@@ -231,8 +232,8 @@ function App() {
   return <main className="login">
     <h1>暗記カード</h1>
     {identity === undefined ? <p role="status">ログイン状態を確認中…</p> : <>
-      {supabase ? <><p>招待された Google アカウントで開けます。</p>
-        <button className="primary" disabled={busy} onClick={login}>Google でログイン</button></>
+      {supabase ? <><p>招待された Google アカウントでログインすると、前回の続きから学習できます。</p>
+        <button className="primary" disabled={busy} onClick={login}>{busy?"Google に接続中…":"Google でログイン"}</button></>
         : <p>データベースが未接続です。利用環境の公開設定を指定してください。</p>}
       {error && <p role="alert" className="notice">{error}</p>}
     </>}

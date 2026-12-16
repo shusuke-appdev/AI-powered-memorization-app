@@ -14,7 +14,7 @@ function FilterList({label, options, values, change}: {
   label:string; options:string[]; values:string[]; change:(values:string[]) => void;
 }) {
   return <fieldset className="filter-list">
-    <legend>{label}</legend>
+    <legend>{label}{values.length>0 && <button className="clear-choice" type="button" onClick={()=>change([])}>{values.length}件を解除</button>}</legend>
     <div className="choices">{options.map(value => <label key={value}>
       <input type="checkbox" checked={values.includes(value)}
         onChange={event => change(event.target.checked ? [...values,value] : values.filter(old => old !== value))}/>
@@ -97,7 +97,7 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
   ])].sort((a,b) => a.localeCompare(b,'ja'));
 
   async function savePreset(remove = false) {
-    if (saving.current) return;
+    if (saving.current || (remove && !window.confirm('選択中の保存条件を削除しますか？'))) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -194,6 +194,12 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
         {Object.entries(modes).map(([value,label]) => <button key={value} aria-pressed={filters.mode === value}
           onClick={() => filter('mode',value as Filters['mode'])}>{label}</button>)}
       </div></fieldset>
+      <p className="mode-description">{{
+        range:'科目や重要度を選べます。未選択の項目はすべて対象です。',
+        priority:'重要度がA+・Aのカードを練習します。',
+        weak:'前回の評価をもとに、苦手な箇所を復習します。',
+        test:'答えを入力し、全問の解答を確定してから自己採点します。',
+      }[filters.mode]}</p>
       <details className="preset-panel">
         <summary>保存した条件</summary>
         <label className="field">呼び出す条件<select value={preset} onChange={event => {
@@ -222,7 +228,7 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
       <FilterList label="科目" options={subjects} values={filters.subjects} change={value => filter('subjects',value)}/>
       <FilterList label="重要度" options={ranks} values={filters.ranks} change={value => filter('ranks',value)}/>
       <details className="advanced-filters">
-        <summary>詳細条件</summary>
+        <summary>詳細条件{(filters.tags.length || filters.types.length || filters.favorite || filters.query.trim()) ? '（指定あり）':''}</summary>
         {tags.length > 0 && <FilterList label="分野タグ" options={tags} values={filters.tags} change={value => filter('tags',value)}/>}
         <FilterList label="タイプ" options={types} values={filters.types} change={value => filter('types',value)}/>
         <label className="field">キーワード<input type="search" value={filters.query} onChange={event => filter('query',event.target.value)}/></label>

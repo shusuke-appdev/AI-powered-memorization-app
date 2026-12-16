@@ -1,30 +1,22 @@
 # 開発ガイド
 
-## 前提
+現行のWeb版は [Web版の開発・配信](web/README.md) を参照してください。旧Streamlitの起動先はWeb版への案内です。案内画面にDB認証情報は不要です。
 
-- Python 3.12
-- Supabaseプロジェクト
-- Streamlit
-
-## ローカル起動
+## Python 3.12 の互換処理・運用ツール
 
 ```powershell
 python -m pip install -r requirements.txt -c constraints.txt
-
-$env:SUPABASE_URL = "https://xxx.supabase.co"
-$env:SUPABASE_KEY = "eyJ..."
-
-streamlit run app.py
+python scripts/check.py
 ```
 
-## 環境変数
+## DBを使う運用ツールの環境変数
 
 | 名前 | 必須 | 用途 |
 | --- | --- | --- |
 | `SUPABASE_URL` | 必須 | SupabaseプロジェクトURL |
 | `SUPABASE_KEY` | 必須 | Supabase APIキー |
 | `APP_TIMEZONE` | 任意 | アプリの日付基準。未指定時は `Asia/Tokyo` |
-Streamlit Cloudでは `.streamlit/secrets.toml` 相当のSecretsに同名で設定します。
+管理キーは運用者のサーバー側に限定し、Web版や案内画面に渡さないでください。
 
 本番運用前に必要な作業:
 
@@ -77,7 +69,7 @@ CLI導入前の差分SQL:
 Supabase Data APIの運用ルール:
 
 - RLSは「行単位の可視性」、GRANTは「Data APIからテーブルへ到達できるか」を制御する別レイヤー。
-- このアプリはStreamlitサーバー側からSupabase Python clientを使うため、`SUPABASE_KEY` は公開クライアント用のanon keyではなく、サーバー側だけで秘匿するservice role/secret系キーを使う。
+- DB運用スクリプトでは`SUPABASE_KEY` は公開クライアント用のanon keyではなく、サーバー側だけで秘匿するservice role/secret系キーを使う。
 - 新しいテーブルを追加するときは、テーブル作成SQL、RLS設定、必要最小限のGRANTを同じ変更に含める。
 - ブラウザや外部クライアントからSupabaseへ直接アクセスする構成に変える場合は、`anon` / `authenticated` へのGRANTと所有者ベースのRLSポリシーを別途設計する。
 
@@ -159,7 +151,7 @@ py -3.12 -m venv .venv
 
 - Supabaseキーは公開リポジトリ、ログ、スクリーンショットに出さない。
 - RLS全拒否 + 強いキーでのアプリ操作は、アプリサーバーが完全に信頼できる場合の暫定設計として扱う。
-- Streamlit CloudのSecrets設定とSupabaseのキー権限を定期確認する。
+- 運用環境のSupabaseのキー権限を定期確認する。
 - Supabase DashboardのSecurity Advisorで、Data APIに公開されているテーブルとRLS警告を定期確認する。
 - migration適用後は、`scripts/live_smoke.py` で一時データの作成・割当同期・復習二重送信・削除と残骸ゼロを確認する。
 

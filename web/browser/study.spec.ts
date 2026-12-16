@@ -10,7 +10,7 @@ const version = '00000000-0000-4000-8000-000000000003';
 const [variant] = generate(sourceText,'規範');
 const firstAnswer = holes(variant.layout)[0].answer;
 
-async function fixture(page: Page, timing?: 'current'|'baseline') {
+async function fixture(page: Page, timing?: 'current'|'baseline', dense=false) {
   const project = timing === 'baseline' ? 'zozsikyinpasapuxjbtg' : 'example';
   const sub = '00000000-0000-4000-8000-000000000004';
   const expires_at = Math.floor(Date.now()/1000)+3600;
@@ -72,6 +72,12 @@ async function fixture(page: Page, timing?: 'current'|'baseline') {
     if (action === 'daily' && baseline) {
       await route.fulfill({json:{day,assignments:[record],unassigned:544},headers});return;
     }
+    if (action === 'import_matches') {await route.fulfill({json:[],headers});return;}
+    if (action === 'quota_view') {await route.fulfill({json:15,headers});return;}
+    if (action === 'stats_view') {
+      await route.fulfill({json:{active:10,reviewed:3,due:2,correct:5,partial:2,missed:1,
+        weak:[{title:'長い見出し'.repeat(25),category:'刑法'}]},headers});return;
+    }
     if (action === 'review_view') {
       const total = holes(record.layout).length;
       const remaining = total-Object.keys(record.grades).length;
@@ -87,6 +93,14 @@ async function fixture(page: Page, timing?: 'current'|'baseline') {
     if (action === 'practice_options') {await route.fulfill({json:{tags:[{category:'民法',tag:'債権'}],presets:[]},headers});return;}
     if (action === 'practice_search') {await route.fulfill({json:ids,headers});return;}
     if (action === 'practice_page') {await route.fulfill({json:library,headers});return;}
+    if (action === 'manage_list' && dense) {
+      const titles=['意思表示の瑕疵','代理権の濫用','表現の自由','正当防衛の成立要件','緊急避難'];
+      const items=Array.from({length:20},(_,i)=>({...library.sources[0],source:true,id:key(100+i),
+        title:titles[i%5]+['','（判例）','（応用）','（補足）'][Math.floor(i/5)],
+        rank:['A+','A','B+','B','C'][i%5],category:['民法','民法','憲法','刑法','刑法'][i%5],
+        favorite:i%5===0,card_count:i%4+1}));
+      await route.fulfill({json:{total:20,archives:0,items},headers});return;
+    }
     if (action === 'manage_list') {
       if (saved && failRefresh) {
         failRefresh = false;
@@ -94,8 +108,16 @@ async function fixture(page: Page, timing?: 'current'|'baseline') {
       }
       await route.fulfill({json:{total:1,archives:0,items:[{...library.sources[0],source:true,rank:'A+',favorite:true,card_count:1}]},headers});return;
     }
+    if (action === 'bulk_metadata') {
+      expect(payload.items).toEqual([{id,source:true,study_version:version}]);
+      expect(payload.rank).toBe('A');
+      expect(payload.add).toEqual(['重点']);
+      await route.fulfill({json:1,headers});return;
+    }
     if (action === 'manage_detail') {
-      await route.fulfill({json:{source:library.sources[0],cards:library.cards},headers});return;
+      const cards=library.cards.map(row=>({...row,study_layout:row.study_layout?.map(part=>
+        typeof part!=='string' && part.hole===1 ? {...part,answer:'個別訂正済み'} : part)}));
+      await route.fulfill({json:{source:library.sources[0],cards},headers});return;
     }
     if (action === 'evaluate') {
       if (failGrade) {
@@ -300,4 +322,87 @@ test('primary mobile controls remain reachable with keyboard navigation', async 
   await expect(page.getByRole('button',{name:'演習を開始'})).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   if (captures) await page.screenshot({path:`${captures}/practice-${info.project.name}.png`});
+});
+
+test('compact list opens detail and confirms a scoped edit',async ({page})=>{
+  const {calls}=await fixture(page);
+  await page.goto('/manage');
+  await page.getByRole('button',{name:'確認用原文',exact:true}).click();
+  await expect(page.getByRole('complementary',{name:'カード詳細'})).toContainText('債権');
+  await page.getByRole('button',{name:'閉じる',exact:true}).click();
+  await page.getByLabel('確認用原文を選択').check();
+  await page.getByRole('button',{name:'一括編集'}).click();
+  const modal=page.getByRole('dialog');
+  await modal.getByLabel('重要度').selectOption('A');
+  await modal.getByLabel('追加するタグ').fill('重点');
+  await modal.getByRole('button',{name:'変更内容を確認'}).click();
+  expect(calls.includes('bulk_metadata')).toBe(false);
+  await modal.getByRole('button',{name:'1件を保存'}).click();
+  await expect(page.getByText('1件を更新しました。')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('twenty compact rows fit a desktop, mobile detail restores position',async ({page},info)=>{
+  const desktop=info.project.name==='desktop';
+  if(desktop) await page.setViewportSize({width:1440,height:900});
+  await fixture(page,undefined,true);
+  await page.goto('/manage');
+  const rows=page.locator('tbody tr');
+  await expect(rows).toHaveCount(20);
+  const path=process.env.STUDY_SCREENSHOT_PATH;
+  if(path) await page.screenshot({path:path+'/list-'+info.project.name+'.png'});
+  const count=await rows.evaluateAll(nodes=>{
+    const bottom=document.querySelector('.mobile-nav')?.getBoundingClientRect().top || innerHeight;
+    return nodes.filter(n=>n.getBoundingClientRect().bottom<=bottom).length;
+  });
+  console.log('Visible rows',info.project.name,count);
+  expect(count).toBeGreaterThanOrEqual(desktop?20:10);
+  await rows.last().locator('.title-link').scrollIntoViewIfNeeded();
+  const offset=await page.evaluate(()=>scrollY);
+  await rows.last().locator('.title-link').click();
+  await page.getByRole('button',{name:'閉じる',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>scrollY)).toBe(offset);
+});
+
+test('quota, backup and create screens stay usable at each width',async ({page},info)=>{
+  const {calls}=await fixture(page);
+  await page.goto('/stats');
+  await expect(page.getByText(/正解 5/)).toBeVisible();
+  if(info.project.name!=='desktop') await page.getByRole('button',{name:'その他'}).click();
+  await page.getByRole('button',{name:'設定',exact:true}).click();
+  const input=page.getByRole('spinbutton');
+  await expect(input).toHaveValue('15');
+  await input.fill('');
+  await expect(input).toHaveValue('');
+  await page.getByRole('button',{name:'上限を保存'}).click();
+  expect(calls.includes('quota')).toBe(false);
+  await input.fill('20');
+  await page.getByRole('button',{name:'上限を保存'}).click();
+  await expect(input).toHaveCount(0);
+  expect(calls.includes('quota')).toBe(true);
+  await page.getByLabel('バックアップを選択').setInputFiles({
+    name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('question,answer,card_type\n設問,正答,規範'),
+  });
+  await page.getByRole('button',{name:'取り込みをやめる'}).click();
+  expect(calls.includes('legacy_import')).toBe(false);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.goto('/add');
+  await page.getByRole('textbox',{name:'原文',exact:true}).fill('【甲】は【乙】に通知する。');
+  await page.getByRole('button',{name:'カードを生成'}).click();
+  await expect(page.getByRole('heading',{name:'カードのプレビュー'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('an unchanged original preserves manual edits and guards unsaved corrections',async ({page})=>{
+  await fixture(page);
+  await page.goto('/manage');
+  await page.getByRole('button',{name:'編集',exact:true}).click();
+  await page.getByRole('button',{name:'再生成プレビュー'}).click();
+  await page.getByRole('button',{name:'表示中のカードを編集'}).click();
+  const answer=page.getByRole('textbox',{name:'穴 1 の答え',exact:true});
+  await expect(answer).toHaveValue('個別訂正済み');
+  await answer.fill('再訂正');
+  page.once('dialog',dialog=>void dialog.dismiss());
+  await page.getByRole('button',{name:'編集に戻る'}).click();
+  await expect(answer).toHaveValue('再訂正');
 });

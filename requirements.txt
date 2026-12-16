@@ -1,8 +1,6 @@
 streamlit
 python-dateutil
 typing_extensions
-streamlit-cookies-controller
 supabase
-plotly
 ruff
 pytest
