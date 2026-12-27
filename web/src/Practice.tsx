@@ -3,7 +3,7 @@ import {api, message} from './api.ts';
 import {defaults, holes, noBlanks, onlyHoles, practiceCandidates, ranks, shuffle, subjects, types} from './cards.ts';
 import type {Filters, Library, PracticeItem, Preset} from './cards.ts';
 import {contextFor, holeOrder, PracticeCard, Prompt} from './Study.tsx';
-import type {Scores, Written} from './Study.tsx';
+import type {Scores, Written, Habit} from './Study.tsx';
 import {confirmDiscard} from './navigation.ts';
 import {useStudyQuery} from './query.ts';
 
@@ -73,15 +73,20 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
   const saving = useRef(false);
   const options = useStudyQuery<PracticeOptions>('practice_options');
   const search = useStudyQuery<string[]>('practice_search',filters,!run,filters.query ? 220 : 0);
+  const [credit,setCredit]=useState<Habit>();
   const batch = Math.floor((run?.index ?? 0)/batchSize);
   const reading = !!run && (run.phase === 'answer' || run.phase === 'grade') && !loaded.includes(batch);
-  const page = useStudyQuery<Library>('practice_page',{
+  const page = useStudyQuery<Library & {day?:string}>('practice_page',{
     ids:run?.ids.slice(batch*batchSize,(batch+1)*batchSize) ?? [],filters:run?.filters ?? defaults,
   },reading);
 
   useEffect(() => {
     if (!page.data || !run) return;
     const results = practiceCandidates(page.data,run.filters);
+    for(const item of results){
+      item.day=page.data.day;
+      item.version=page.data.targets.find(t=>t.id===item.id)?.version;
+    }
     setItems(old => ({...old,...Object.fromEntries(results.map(item => [item.id,item]))}));
     setLoaded(old => old.includes(batch) ? old : [...old,batch]);
   },[batch,page.data,run]);
@@ -129,6 +134,7 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
     if (!search.data?.length) return;
     const ordered = filters.mode === 'test' ? shuffle(search.data) : search.data;
     const ids = filters.limit ? ordered.slice(0,filters.limit) : ordered;
+    setCredit(undefined);
     setLoaded([]);
     setItems({});
     setRun({ids,filters,phase:filters.mode === 'test' ? 'answer':'grade',index:0,written:{},scores:{}});
@@ -160,13 +166,14 @@ export function PracticePage({setDirty}: {setDirty:SetDirty}) {
       </div><button onClick={() => {
         if (run.phase === 'results' || confirmDiscard()) setRun(null);
       }}>条件に戻る</button></header>
+      {credit && <p className="habit" role="status">{credit.achieved?'今日の継続を達成しました':'継続まであと'+(credit.goal-credit.done)+'問'} · 通常版 あと{credit.left}問</p>}
       {reading && !page.error && <p role="status">出題を読み込み中…</p>}
       {page.error && <p role="alert">{page.error} <button onClick={page.refresh}>再読み込み</button></p>}
       {!reading && !item && (run.phase === 'answer' || run.phase === 'grade') &&
         <p role="status">このカードは別の画面で変更されました。 <button onClick={() => proceed(run)}>次へ</button></p>}
       {!reading && item && run.phase === 'answer' && <TestQuestion key={rowId} item={item} index={run.index} length={run.ids.length}
         onNext={response => proceed({...run,written:{...run.written,[rowId]:response}})}/>}
-      {!reading && item && run.phase === 'grade' && <PracticeCard key={`grade-${rowId}`} item={item}
+      {!reading && item && run.phase === 'grade' && <PracticeCard credit={setCredit} key={`grade-${rowId}`} item={item}
         recorded={run.filters.mode === 'test' ? run.written[rowId] : undefined}
         onGrade={scores => proceed({...run,scores:{...run.scores,[rowId]:scores}})}/>}
       {run.phase === 'results' && <section>

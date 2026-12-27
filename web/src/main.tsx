@@ -8,6 +8,7 @@ import type {Assignment} from './cards.ts';
 import {confirmDiscard, useDirtyScope} from './navigation.ts';
 import {useStudyQuery} from './query.ts';
 import './style.css';
+import {NotificationSettings, unregisterDevice} from './Habits.tsx';
 
 const PracticePage = lazy(() => import('./Practice.tsx').then(module => ({default:module.PracticePage})));
 const ManagePage = lazy(() => import('./Manage.tsx').then(module => ({default:module.ManagePage})));
@@ -29,6 +30,7 @@ function tokyoToday() {
 }
 
 function ReviewWorkspace({revision}: {revision:number}) {
+  const [mode,setMode]=useState('normal');
   const [review,setReview] = useState<ReviewView>();
   const [error,setError] = useState('');
   const [advancing,setAdvancing] = useState(false);
@@ -39,13 +41,13 @@ function ReviewWorkspace({revision}: {revision:number}) {
     controller.current = request;
     setError('');
     try {
-      const response = await api<ReviewView>('review_view',{},request.signal);
+      const response = await api<ReviewView>('review_view',{mode},request.signal);
       if (!request.signal.aborted) {setReview(response);setAdvancing(false);}
     } catch (err) {
       if (!request.signal.aborted) setError(message(err));
       throw err;
     }
-  },[]);
+  },[mode]);
 
   useEffect(() => {
     void load().catch(() => {});
@@ -56,17 +58,22 @@ function ReviewWorkspace({revision}: {revision:number}) {
     if (!review) return;
     const rollover = () => {
       if (tokyoToday() !== review.day) {
+        if(mode!=='normal'){setMode('normal');return;}
         setAdvancing(true);
         void load().catch(() => {});
       }
     };
-    window.addEventListener('focus',rollover);
+    const focus=()=>{
+      if(review.habit && tokyoToday()===review.day && mode!=='extra') void load().catch(()=>{});
+      else rollover();
+    };
+    window.addEventListener('focus',focus);
     const id = window.setInterval(rollover,15000);
-    return () => {window.removeEventListener('focus',rollover);window.clearInterval(id);};
+    return () => {window.removeEventListener('focus',focus);window.clearInterval(id);};
   },[load,review]);
 
   function saved(assignment: Assignment) {
-    if (assignment.completed_at) {
+    if (assignment.completed_at || mode==='light' || (!review?.habit?.achieved && 'habit' in assignment && (assignment.habit as ReviewView['habit'])?.achieved)) {
       setAdvancing(true);
       void load().catch(() => {});
       return;
@@ -74,7 +81,7 @@ function ReviewWorkspace({revision}: {revision:number}) {
     setReview(current => {
       if (!current?.current || current.day !== assignment.day || current.current.target_id !== assignment.target_id) return current;
       const delta = Object.keys(assignment.grades).length-Object.keys(current.current.grades).length;
-      return {...current,current:assignment,remaining:Math.max(0,current.remaining-(assignment.layout.some(part => typeof part !== 'string') ? delta : 0))};
+      return {...current,habit:('habit' in assignment ? assignment.habit as ReviewView['habit'] : current.habit),current:assignment,remaining:Math.max(0,current.remaining-(assignment.layout.some(part => typeof part !== 'string') ? delta : 0))};
     });
   }
 
@@ -84,7 +91,7 @@ function ReviewWorkspace({revision}: {revision:number}) {
       <button onClick={() => void load().catch(() => {})}>再読み込み</button>
     </div>}
     {(!review || advancing) && !error && <p role="status">{advancing ? '次の出題を読み込み中…' : '本日のノルマを読み込み中…'}</p>}
-    {review && !advancing && <DailyPage key={review.day} review={review} onSave={saved} load={load}/>}
+    {review && !advancing && <DailyPage mode={mode} change={next=>{setAdvancing(true);setMode(next);}} key={review.day+mode} review={review} onSave={saved} load={load}/>}
   </>;
 }
 
@@ -103,6 +110,7 @@ function Settings({close,saved}: {close: () => void; saved: () => void}) {
   }
   return <section className="settings" aria-label="設定">
     <div className="panel-head"><h2>復習の設定</h2><button disabled={busy} onClick={close}>設定を閉じる</button></div>
+    <NotificationSettings/>
     {quota.loading && <p role="status">設定を読み込み中…</p>}
     {quota.error && <p role="alert">{quota.error} <button onClick={quota.refresh}>再読み込み</button></p>}
     {quota.data !== undefined && <form onSubmit={event => {event.preventDefault();void save();}}>
@@ -119,7 +127,7 @@ function Settings({close,saved}: {close: () => void; saved: () => void}) {
 
 function Workspace() {
   const [page,setPage] = useState(locationPath);
-  const [settings,setSettings] = useState(false);
+  const [settings,setSettings] = useState(()=>new URLSearchParams(location.search).get('settings')==='1');
   const [menu,setMenu] = useState(false);
   const [revision,setRevision] = useState(0);
   const [error,setError] = useState('');
@@ -154,6 +162,7 @@ function Workspace() {
 
   async function logout() {
     if (dirty && !confirmDiscard()) return;
+    await unregisterDevice().catch(()=>{});
     const response = await supabase?.auth.signOut({scope:'local'});
     if (response?.error) setError('ログアウトを完了できませんでした。もう一度お試しください。');
   }
