@@ -19,12 +19,17 @@ function content(row:{achieved:boolean;remaining:number}){
   return row.achieved?'今日の継続は達成しました。通常版はあと'+row.remaining+'問です。':
     '今日の復習があります。まずは軽量版から始めましょう。';
 }
-export async function handler(request:Request){
+export async function handler(request:Request, config?:{mailDigest?:string}){
   try {
     if(request.method!=='POST')return new Response(null,{status:405});
     const key=request.headers.get('x-habit-key');
     if(!key)return new Response(null,{status:403});
-    const mail=key===Deno.env.get('HABIT_MAIL_SECRET');
+    const expected=config?.mailDigest ?? Deno.env.get('HABIT_MAIL_DIGEST');
+    let mail=key===Deno.env.get('HABIT_MAIL_SECRET');
+    if(expected && key.startsWith('mail-') && key.length===77){
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+      mail=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')===expected;
+    }
     let vaultKeys;
     if(!mail && key!==Deno.env.get('HABIT_CRON_SECRET')){
       if(!/^[a-f0-9]{64}$/.test(key))return new Response(null,{status:403});
@@ -37,9 +42,10 @@ export async function handler(request:Request){
       channel_in:mail?'email':'push',claim:claim??null,outcome:outcome??null
     });
     if(!mail)await rpc('habit_tick',{});
-    if(!vaultKeys && Deno.env.get('HABIT_SEND')!=='enabled')return Response.json([]);
+    if(!vaultKeys && !(mail && config?.mailDigest) && Deno.env.get('HABIT_SEND')!=='enabled')return Response.json([]);
     if(mail){
-      const {token,outcome}=await request.json();
+      const {token,outcome,check}=await request.json();
+      if(check===true)return Response.json({ready:true});
       if(!token)return Response.json(await call());
       const [item]=await call(token,outcome);
       return Response.json(item?{recipient:item.email,text:content(item)}:null);
@@ -59,4 +65,4 @@ export async function handler(request:Request){
     return Response.json([]);
   }catch{return new Response(null,{status:503});}
 }
-if(import.meta.main)Deno.serve(handler);
+if(import.meta.main)Deno.serve(request=>handler(request));
