@@ -10,7 +10,7 @@ const version = '00000000-0000-4000-8000-000000000003';
 const [variant] = generate(sourceText,'規範');
 const firstAnswer = holes(variant.layout)[0].answer;
 
-async function fixture(page: Page, timing?: 'current'|'baseline', dense=false) {
+async function fixture(page: Page, timing?: 'current'|'baseline'|'habit', dense=false) {
   const project = timing === 'baseline' ? 'zozsikyinpasapuxjbtg' : 'example';
   const sub = '00000000-0000-4000-8000-000000000004';
   const expires_at = Math.floor(Date.now()/1000)+3600;
@@ -60,7 +60,7 @@ async function fixture(page: Page, timing?: 'current'|'baseline', dense=false) {
     if (!route.request().url().endsWith('/rpc/study_api')) {await route.fulfill({json:{},headers});return;}
     const {p_action:action,p_payload:payload} = route.request().postDataJSON();
     calls.push(action);
-    if (timing) {
+    if (timing && timing!=='habit') {
       // Playwright-fulfilled responses bypass Chrome's network throttle.
       const responseBytes = action === 'library' && baseline ? Buffer.byteLength(baseline) :
         action === 'practice_search' ? 22_069 : 1_216;
@@ -75,12 +75,26 @@ async function fixture(page: Page, timing?: 'current'|'baseline', dense=false) {
     if (action === 'import_matches') {await route.fulfill({json:[],headers});return;}
     if (action === 'quota_view') {await route.fulfill({json:15,headers});return;}
     if (action === 'stats_view') {
-      await route.fulfill({json:{active:10,reviewed:3,due:2,correct:5,partial:2,missed:1,
+      const habitData=timing==='habit'?{today:'2026-12-21',past:['2026-12-01'],days:[
+        {day:'2026-12-19',goal:3,done:3,remaining:0,full_done:true,overdue:1},
+        {day:'2026-12-20',goal:3,done:0,remaining:6,full_done:false,overdue:2},
+        {day:'2026-12-21',goal:3,done:3,remaining:3,full_done:false,overdue:null}
+      ]}:{};
+      await route.fulfill({json:{...habitData,active:10,reviewed:3,due:2,correct:5,partial:2,missed:1,
         weak:[{title:'長い見出し'.repeat(25),category:'刑法'}]},headers});return;
     }
     if (action === 'review_view') {
       const total = holes(record.layout).length;
       const remaining = total-Object.keys(record.grades).length;
+      if(timing==='habit'){
+        const light=holes(record.layout).slice(0,6).map(part=>part.hole);
+        const done=total-remaining;
+        const lightLeft=light.filter(h=>record.grades[h]===undefined).length;
+        await route.fulfill({json:{day,total:1,completed:0,holes:total,remaining,unassigned:0,
+          current:payload.mode==='light' && !lightLeft?null:{...record,light},
+          habit:{goal:6,done,lightLeft,left:remaining,achieved:done>=6},reviewed_sources:[],retry_count:0},headers});
+        return;
+      }
       await route.fulfill({json:{day,total:1,completed:record.completed_at ? 1 : 0,holes:total,remaining,unassigned:0,
         current:record.completed_at ? null : record,next_review:record.next_review,
         retry_count:record.completed_at ? Object.entries(record.grades).filter(([key,value]) =>
@@ -405,4 +419,31 @@ test('an unchanged original preserves manual edits and guards unsaved correction
   page.once('dialog',dialog=>void dialog.dismiss());
   await page.getByRole('button',{name:'編集に戻る'}).click();
   await expect(answer).toHaveValue('再訂正');
+});
+
+test('light mode finishes only its subset and resumes the same source',async({page})=>{
+  await fixture(page,'habit');
+  await page.goto('/review');
+  await page.getByRole('button',{name:'軽量版を始める'}).click();
+  for(let i=1;i<=6;i++){
+    await expect(page.getByText('穴 '+i+' / 6',{exact:false})).toBeVisible();
+    await page.getByRole('button',{name:'答えを見る'}).click();
+    await page.getByRole('button',{name:'◯ 完全に覚えていた'}).click();
+  }
+  await expect(page.getByText('軽量版完了',{exact:true})).toBeVisible();
+  await expect(page.getByText('今日の継続を達成しました')).toBeVisible();
+  await page.getByRole('button',{name:'通常版を続ける'}).click();
+  await expect(page.getByText(/穴 7 \/ 11/)).toBeVisible();
+});
+
+test('calendar distinguishes a protected Sunday and excludes today from the rate',async({page})=>{
+  await fixture(page,'habit');
+  await page.goto('/stats');
+  await expect(page.getByRole('heading',{name:'連続 2日'})).toBeVisible();
+  await expect(page.getByText(/継続率 50.0%/)).toBeVisible();
+  await page.locator('.calendar button').filter({hasText:'保護'}).click();
+  await expect(page.getByText(/2026-12-20.*保護/)).toBeVisible();
+  await page.locator('.calendar button').filter({hasText:'履歴'}).click();
+  await expect(page.getByText(/2026-12-01.*学習履歴あり/)).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

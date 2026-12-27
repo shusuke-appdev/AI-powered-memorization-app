@@ -4,7 +4,9 @@ import {exportCsv, prepareImport, writeDownload} from './backup.ts';
 import type {Card} from './cards.ts';
 import {useStudyQuery} from './query.ts';
 
+import {Calendar, type Day} from './Habits.tsx';
 type Stats = {
+  today?:string; days?:Day[]; past?:string[];
   active:number; reviewed:number; due:number; correct:number; partial:number; missed:number;
   weak:{title:string | null;category:string}[];
 };
@@ -78,6 +80,7 @@ export function StatsPage() {
     {stats.loading && <p role="status">統計を読み込み中…</p>}
     {stats.error && <p role="alert">{notice ? '保存済みです。統計を更新してください。' : stats.error} <button onClick={stats.refresh}>再読み込み</button></p>}
     {value && <>
+      {value.today && <Calendar today={value.today} days={value.days??[]} past={value.past??[]}/>}
       <dl className="stats">
         <div><dt>原文と単独カード</dt><dd>{value.active}</dd></div>
         <div><dt>復習した原文・単独カード</dt><dd>{value.reviewed}</dd></div>

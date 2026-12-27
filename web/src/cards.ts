@@ -24,6 +24,7 @@ export type StudyTarget = {
   ease_factor: number; repetitions: number; seen_holes: number[];
 };
 export type Assignment = {
+  light?:number[]; carried?:Record<string,Grade>;
   target_id: string; day: string; card_id: string; version: string; position: number;
   title: string; category: string; card_type: string | null; rank: string;
   layout: Segment[]; answer: string; grades: Record<string, Grade>;
@@ -184,6 +185,7 @@ export function difficulty(card: Card): boolean {
 }
 
 export type PracticeItem = {
+  day?:string; version?:string;
   id: string; title: string; category: string; cardType: string | null;
   rank: string; layout: Segment[]; answer: string;
 };

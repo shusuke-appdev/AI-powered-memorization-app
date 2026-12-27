@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {streak, type Day} from './habit.ts';
 import {api, message, StudyError} from './api.ts';
 import {cardGrades, grades, holes, sections, noBlanks} from './cards.ts';
 import type {Assignment, Grade, PracticeItem, Segment} from './cards.ts';
@@ -63,10 +64,12 @@ function Question({title,category,rank,layout,kind,answer,hole,open,heading}: {
   </>;
 }
 
-function DailyCard({item,onSave,onRefresh}: {
+function DailyCard({item,onSave,onRefresh,light}: {
+  light:boolean;
   item: Assignment; onSave: (value: Assignment) => void; onRefresh: () => Promise<void>;
 }) {
-  const order = holeOrder(item.layout);
+  const all=holeOrder(item.layout);
+  const order=light ? item.light ?? all : all.filter(h=>item.carried?.[h]===undefined);
   const first = order.findIndex(hole => item.grades[hole] === undefined);
   const [position,setPosition] = useState(first < 0 ? order.length - 1 : first);
   const [open,setOpen] = useState(() => noBlanks(item.card_type));
@@ -97,7 +100,7 @@ function DailyCard({item,onSave,onRefresh}: {
       const response = await api<Assignment>('evaluate',{
         target_id:item.target_id, card_id:item.card_id, day:item.day, version:item.version,
         revision:item.revision, grades:{[active]:grade},
-        finish:order.every(hole => hole === active || item.grades[hole] !== undefined),
+        finish:all.every(hole => hole === active || item.grades[hole] !== undefined),
       });
       onSave(response);
       if (!response.completed_at) {
@@ -129,7 +132,9 @@ function DailyCard({item,onSave,onRefresh}: {
   </section>;
 }
 
+export type Habit={goal:number;done:number;left:number;lightLeft:number;achieved:boolean;questions:number};
 export type ReviewView = {
+  habit?:Habit; extraCount?:number; days?:Day[];
   day: string; total: number; completed: number; holes: number; remaining: number; unassigned: number;
   current: Assignment | null; next_review: string | null; retry_count: number; reviewed_sources: {id:string; title:string | null}[];
 };
@@ -194,7 +199,8 @@ function ReviewedSource({id,title}: {id:string;title:string | null}) {
   </details>;
 }
 
-export function DailyPage({review,onSave,load}: {
+export function DailyPage({review,onSave,load,mode,change}: {
+  mode:string;change:(mode:string)=>void;
   review: ReviewView; onSave: (item: Assignment) => void; load: () => Promise<void>;
 }) {
   const [retry,setRetry] = useState<Retry | null>();
@@ -203,6 +209,7 @@ export function DailyPage({review,onSave,load}: {
   const [showSources,setShowSources] = useState(false);
   const [refresh,setRefresh] = useState(0);
   const item = review.current;
+  const record=review.days?streak(review.days,review.day):null;
 
   async function openRetry() {
     setFetching(true);
@@ -219,7 +226,20 @@ export function DailyPage({review,onSave,load}: {
       <span aria-live="polite">{review.completed} / {review.total} 件{review.holes>0 && <> · 残り {review.remaining} / {review.holes} 穴</>}</span>
     </div>
     {review.next_review && <p className="muted">前回確定した原文の次回復習日 {review.next_review}</p>}
-    {item ? <DailyCard key={`${item.day}:${item.card_id}:${item.version}:${refresh}`} item={item} onSave={onSave}
+    {review.habit && review.habit.goal>0 && <section className="habit">
+      {record && <p className="muted">連続 {record.current}日 · 今週の保護 {record.available?'残り1日':'使用済み'}</p>}
+      <strong>{review.habit.achieved?'今日の継続を達成しました':'継続まであと'+(review.habit.goal-review.habit.done)+'問'}</strong>
+      <p>軽量版 あと{review.habit.lightLeft}問 · 通常版 あと{review.habit.left}問</p>
+      <div className="actions">
+        {mode==='light' && item && <span>優先問題を復習中</span>}
+        {mode!=='normal' && <button onClick={()=>change('normal')}>{mode==='extra'?'ここで終了':review.habit.left?'通常版を続ける':'完了画面へ'}</button>}
+        {mode==='normal' && review.habit.lightLeft>0 && <button onClick={()=>change('light')}>軽量版を始める</button>}
+        {mode==='normal' && review.habit.left===0 && <button className="primary" onClick={()=>change('extra')}>復習を継続する</button>}
+      </div>
+      {mode==='extra' && <p>追加復習 · {review.extraCount}件完了</p>}
+    </section>}
+    {mode!=='normal' && !item ? <h2>{mode==='light'?(review.habit?.left?'軽量版完了':'本日のノルマ完了'):'追加できる問題はありません'}</h2> :
+    item ? <DailyCard light={mode==='light'} key={`${item.day}:${item.card_id}:${item.version}:${item.revision}:${refresh}`} item={item} onSave={onSave}
       onRefresh={async () => {await load();setRefresh(value => value+1);}}/> : <>
       <h2>{review.total ? '本日のノルマ完了' : '今日の割当はありません'}</h2>
       {!review.total && !review.unassigned && <p className="muted">新しいカードを追加するか、自由演習で復習できます。</p>}
@@ -243,7 +263,7 @@ export function DailyPage({review,onSave,load}: {
   </>;
 }
 
-export function PracticeCard({item,onGrade,recorded}: {item: PracticeItem; onGrade: (values: Scores) => void; recorded?: Written}) {
+export function PracticeCard({item,onGrade,recorded,credit}: {credit?:(s:Habit)=>void; item: PracticeItem; onGrade: (values: Scores) => void; recorded?: Written}) {
   const [open,setOpen] = useState(() => noBlanks(item.cardType));
   const [index,setIndex] = useState(0);
   const [values,setValues] = useState<Scores>({});
@@ -261,9 +281,19 @@ export function PracticeCard({item,onGrade,recorded}: {item: PracticeItem; onGra
     window.scrollTo({top:0});
   }
 
-  function choose(grade: Grade) {
+  const [issue,setIssue]=useState('');
+  const [waiting,setWaiting]=useState(false);
+  async function choose(grade: Grade) {
     if (busy.current) return;
     busy.current = true;
+    if(item.day && item.version){
+      setWaiting(true);setIssue('');
+      try {
+        const result=await api<Habit>('practice_grade',{id:item.id,day:item.day,version:item.version,hole:current,grade});
+        credit?.(result);
+      } catch(err){busy.current=false;setIssue(message(err));return;}
+      finally{setWaiting(false);}
+    }
     const next = {...values,[current]:grade};
     setValues(next);
     if (index+1 === order.length) onGrade(next);
@@ -274,12 +304,14 @@ export function PracticeCard({item,onGrade,recorded}: {item: PracticeItem; onGra
     <p className="step-line">{current ? `穴 ${index+1} / ${order.length}` : 'カード単位'}</p>
     <Question title={item.title} category={item.category} rank={item.rank} layout={item.layout}
       kind={item.cardType} answer={item.answer} hole={current} open={open} heading={heading}/>
+    {issue && <p role="alert">{issue}</p>}
+    {waiting && <p role="status">保存中…</p>}
     {open && recorded && <p className="plain-answer preserve">記入した答え　{recorded[current] || '未記入'}</p>}
     <div className="actions sticky assessment">
-      {open ? <RatingButtons number={current ? index+1 : 0} disabled={false} selected={values[current]}
+      {open ? <RatingButtons number={current ? index+1 : 0} disabled={waiting} selected={values[current]}
         focusFirst={!noBlanks(item.cardType)} pick={choose}/>
         : <button className="primary" onClick={() => setOpen(true)}>答えを見る</button>}
-      {index > 0 && <button onClick={() => move(index-1)}>前の穴</button>}
+      {index > 0 && <button disabled={waiting} onClick={() => move(index-1)}>前の穴</button>}
     </div>
   </section>;
 }

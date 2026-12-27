@@ -38,6 +38,7 @@ async function schema() {
     '20261119025151_study_experience',
     '20261119030016_study_active_target_index',
     '20261216010000_ranked_review',
+    '20261221010000_habits',
   ]) {
     try {
       await db.exec(await readFile(new URL(`migrations/${name}.sql`,root),'utf8'));
@@ -388,4 +389,144 @@ test('manual corrections survive expansion, weak and unseen slots rotate',async 
     await advance();
     assert.equal(holes((await day()).layout)[0].hole,1);
   } finally {await db.close();}
+});
+
+test('habit credit is shared, distinct and separate from extra review',async()=>{
+  const db=await schema();
+  try {
+    for(let i=0;i<2;i++) await asUser(db,signedIn,'save_bundle',{
+      title:'例'+i,source_text:'【甲】【乙】【丙】',rank:'A+',category:'民法',card_type:'規範',
+      tags:[],variants:generate('【甲】【乙】【丙】','規範'),
+    });
+    const view=async(mode='normal')=>asUser<{
+      current:Assignment;habit:{goal:number;done:number;left:number};total:number;completed:number
+    }>(db,signedIn,'review_view',{mode});
+    const first=await view('light');
+    assert.equal(first.habit.goal,2);
+    const a=first.current;
+    const grade={id:a.target_id,version:a.version,hole:1,grade:4,day:a.day};
+    await assert.rejects(asUser(db,otherAuth,'practice_grade',grade));
+    await asUser(db,signedIn,'practice_grade',grade);
+    await asUser(db,signedIn,'practice_grade',grade);
+    assert.equal((await view()).habit.done,1);
+    await asUser(db,signedIn,'evaluate',{...a,grades:{1:4},finish:false});
+    assert.equal((await view()).habit.done,1);
+    assert.equal((await view()).habit.left,2);
+    await asUser(db,signedIn,'evaluate',{...(await view()).current,grades:{2:4,3:4},finish:true});
+    const more=await view('extra');
+    assert.equal(more.completed,1);
+    assert.equal(more.total,1);
+    assert.notEqual(more.current.target_id,a.target_id);
+    assert.equal((await view()).current,null);
+  } finally {await db.close();}
+});
+
+test('reminders require consent, check completion before sending, and never double claim',async()=>{
+  const db=await schema();
+  try{
+    await asUser(db,signedIn,'legacy_import',{request_id:crypto.randomUUID(),sources:[],
+      cards:[{question:'通知テスト',answer:'',card_type:'知識',category:'民法',rank:'A+',blank_count:0}]});
+    await db.exec('select public.habit_tick()');
+    await assert.rejects(db.transaction(async tx=>{
+      await tx.exec("set local role authenticated; select public.habit_delivery('email')");
+    }));
+    const delivery=async(token:string|null=null)=>(await db.query<{jobs:unknown[]}>(
+      "select public.habit_delivery('email',$1) jobs",[token])).rows[0].jobs;
+    assert.deepEqual(await delivery(),[]);
+    const time=(await db.query<{tm:string}>("select to_char(now() at time zone 'Asia/Tokyo','HH24:MI') tm")).rows[0].tm;
+    await asUser(db,signedIn,'reminders',{email:time.slice(0,5),push:null});
+    const [ticket]=await delivery();
+    assert(ticket);
+    assert.deepEqual(await delivery(),[ticket]);
+    assert.equal((await delivery(ticket as string)).length,1);
+    assert.deepEqual(await delivery(ticket as string),[]);
+    assert.deepEqual(await delivery(),[]);
+    const endpoint='https://fcm.googleapis.com/fcm/send/fixture';
+    await asUser(db,signedIn,'reminders',{email:null,push:time,subscription:{endpoint}});
+    await assert.rejects(asUser(db,otherAuth,'reminders',{subscription:{endpoint}}));
+    const push=async()=> (await db.query<{tokens:string[]}>("select public.habit_delivery('push') tokens")).rows[0].tokens;
+    assert.equal((await push()).length,1);
+    await asUser(db,signedIn,'reminders',{remove:endpoint});
+    assert.deepEqual(await push(),[]);
+    await asUser(db,signedIn,'reminders',{email:time,push:null});
+    await db.exec("update study_private.deliveries set status='pending';update study_private.habit_days set full_done=true");
+    assert.deepEqual(await delivery(ticket as string),[]);
+    assert.equal((await db.query('select * from study_private.assignments')).rows.length,0);
+  }finally{await db.close();}
+});
+
+type HabitView={total:number;current:Assignment & {origin:string};habit:{goal:number;done:number;left:number}};
+async function moveDay(db:PGlite,n:number){
+  await db.exec("create or replace function study_private.today() returns date language sql stable as $$ select date '2026-12-01' + "+n+" $$");
+}
+async function addSource(db:PGlite,i:number){
+  const source_text='【甲】【乙】【丙】【丁】【戊】【己】';
+  return asUser<{id:string}>(db,signedIn,'save_bundle',{title:'例'+i,source_text,
+    rank:'A+',category:'民法',card_type:'規範',tags:[],variants:generate(source_text,'規範')});
+}
+test('partial daily work carries correct and weak grades, without granting a second credit',async()=>{
+  const db=await schema();
+  try{
+    await moveDay(db,0);
+    await addSource(db,1);
+    const view=()=>asUser<HabitView>(db,signedIn,'review_view',{mode:'normal'});
+    const {current}=await view();
+    await asUser(db,signedIn,'evaluate',{...current,grades:{1:4,2:2,3:0},finish:false});
+    await moveDay(db,1);
+    const second=await view();
+    assert.deepEqual(second.current.grades,{1:4,2:2});
+    assert.deepEqual([second.habit.goal,second.habit.done,second.habit.left],[2,0,4]);
+    assert(second.current.light?.includes(3));
+    await asUser(db,signedIn,'evaluate',{...second.current,grades:{3:4,4:4,5:4,6:4},finish:true});
+    assert.equal((await view()).habit.done,4);
+  }finally{await db.close();}
+});
+test('future-only day preserves schedule and repeats only failed answers',async()=>{
+  const db=await schema();
+  try{
+    await moveDay(db,0);
+    await addSource(db,1);
+    await db.exec("select study_private.seed_targets('"+owner+"');update study_private.targets set next_review='2026-12-08'");
+    const view=()=>asUser<HabitView>(db,signedIn,'review_view',{mode:'normal'});
+    const {current}=await view();
+    assert.equal(current.origin,'auto');
+    await asUser(db,signedIn,'evaluate',{...current,grades:{1:4,2:2,3:0,4:4,5:4,6:4},finish:true});
+    assert.equal((await db.query('select next_review::text d from study_private.targets')).rows[0].d,'2026-12-08');
+    await moveDay(db,1);
+    const next=await view();
+    assert.equal(next.habit.left,1);
+    assert.deepEqual(next.current.light,[3]);
+    assert.equal(next.current.origin,'check');
+  }finally{await db.close();}
+});
+test('advance credits replace only lost assignments, not spare capacity',async()=>{
+  const db=await schema();
+  try{
+    await moveDay(db,0);
+    for(let i=0;i<4;i++) await addSource(db,i);
+    await db.exec("select study_private.seed_targets('"+owner+"');update public.users set daily_quota=3;"+
+      "with ord as (select id,row_number() over(order by id) i from study_private.targets) "+
+      "update study_private.targets t set repetitions=1,next_review=date '2026-12-01'+(array[0,1,1,9])[ord.i] from ord where ord.id=t.id");
+    const view=(mode='normal')=>asUser<HabitView>(db,signedIn,'review_view',{mode});
+    const finish=(current:Assignment)=>asUser<Assignment>(db,signedIn,'evaluate',{...current,grades:{1:4,2:4,3:4,4:4,5:4,6:4},finish:true});
+    const normal=await finish((await view()).current);
+    await db.query("update study_private.targets set next_review='2026-12-25' where id=$1",[normal.target_id]);
+    const extra=await finish((await view('extra')).current);
+    assert.equal(extra.next_review,'2026-12-07');
+    assert.equal((await view()).total,1);
+    await moveDay(db,1);
+    const next=await view();
+    assert.equal(next.total,2);
+    assert.equal((await view()).total,2);
+    assert.equal((await db.query("select count(*)::int n from study_private.assignments where origin='fill'")).rows[0].n,1);
+    const replacement=await db.query<{target_id:string}>("select target_id from study_private.assignments where origin='fill'");
+    assert.notEqual(replacement.rows[0].target_id,extra.target_id);
+    const backup=await asUser<Record<string,unknown>>(db,signedIn,'backup');
+    const fresh=await schema();
+    try{
+      await moveDay(fresh,1);
+      await asUser(fresh,signedIn,'restore',backup);
+      assert.deepEqual(await asUser(fresh,signedIn,'backup'),backup);
+    }finally{await fresh.close();}
+  }finally{await db.close();}
 });

@@ -277,3 +277,21 @@ progress::-webkit-progress-value {background:var(--accent)}
   .stats {grid-template-columns:repeat(2,minmax(0,1fr))}
   .clear-choice {min-height:44px}
 }
+
+.habit {padding:1rem;border:1px solid currentColor;border-radius:14px;margin:1rem 0;overflow-wrap:anywhere}
+.calendar {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;margin-block:1rem}
+.calendar button {min-width:0;padding:4px 0;display:block;border-radius:6px;font-size:.9rem}
+.calendar small {display:block;min-height:1.3em;font-size:.7rem}
+.calendar [aria-pressed=true] {outline:2px solid currentColor}
+.calendar button:has([data-label="完了"]) {background:#12604b;color:white}
+.calendar button:has([data-label="達成"]) {background:#235899;color:white}
+.calendar button:has([data-label="保護"]) {background:#f7dfa5;color:#513900}
+
+.habit {border-color:var(--line);background:var(--panel)}
+.habit p {margin:.5rem 0}
+.habit strong {color:var(--accent)}
+.reminders {margin-block:1rem}
+.reminders summary {cursor:pointer;font-weight:650}
+.reminders form {display:grid;grid-template-columns:1fr 1fr;gap:.6rem;align-items:center;margin-bottom:.75rem}
+.reminders button[type=submit],.reminders form button {grid-column:1/-1}
+.reminders input[type=time],.habit select,.habit input {border:1px solid var(--line);background:var(--panel);padding:.5rem;border-radius:8px;min-width:0;max-width:100%}
