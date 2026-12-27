@@ -35,3 +35,12 @@ Deno.test('restricted channels, dry run and individual email handoff',async()=>{
     }
   }
 });
+
+Deno.test('setup verifies mail identity without fetching jobs',async()=>{
+  const key='mail-'+crypto.randomUUID()+crypto.randomUUID();
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)));
+  const mailDigest=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const run=(value:string)=>handler(new Request('https://example.test',{method:'POST',headers:{'x-habit-key':value},body:'{"check":true}'}),{mailDigest});
+  if((await run('mail-'+crypto.randomUUID()+crypto.randomUUID())).status!==403) throw Error('wrong account');
+  if(!(await (await run(key)).json()).ready) throw Error('check failed');
+});
