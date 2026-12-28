@@ -1,18 +1,44 @@
 # Progress — AI暗記カードアプリ
 
-## 最終更新: 2026-12-27
+## 最終更新: 2026-12-28
+
+## 2026-12-28　作業記録の統合と手元の main の同期準備
+
+- [PR #9](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/9) と [PR #10](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/10) の統合後、手元の main は GitHub より14コミット古かった。同期前に136ファイル、削除済み22件の一覧、Gitの履歴とインデックスをGit管理外に保存し、元の内容と照合した。
+- GitHubの `fa1d6d1` と比較し、改行形式を除く差分はこの作業記録だけだった。過去の公開結果と検証記録をここにまとめた。アプリの再配信や通知設定の変更は不要。
+
+## 2026-12-28　通知をオフのまま公開後の確認を完了
+
+- 本人の希望で個人設定を変更せず、実送信なし。メール・プッシュ希望者、登録端末、配信履歴は各0件。公開ファイル10点の再照合と定時処理の成功を確認。
+- Git管理外の .states/habit-close.cjs で公開ビルドを隔離し、画面幅360・390・1280で両方オフ、時刻08:00と20:00、設定の自動書き込みなしを確認。.states/habit-close.ts の外部通信を許可しないDeno模擬試験で受理、失効、完了、未登録を確認。計画書35版・調査資料28版。実機受信・同期と長期効果は未確認。
+
+## 2026-12-28　メール通知を本番で有効化
+
+- PR #10 を統合。main fa1d6d1 のCI・標準チェック・Deno試験2件成功。Webソース差分なし。配信中のWebは 311bf152 のメール有効ビルド mail-production-311bf152.zip。旧 habits-production はメール無効。公開10ファイル一致、health_check.py 成功。
+- 本番 habit-reminders v3。v2 は Deno.env.set 非対応で起動失敗、配信用 main.ts から照合用IDを渡して復旧。再配信時は tools/habits/README.md を参照し、照合用IDを維持する。Apps Scriptの prepareReminders で再確認可能。鍵は転記しない。
+- 専用Gmailの権限付与、接続、5分トリガー1件、初回00:07の正常終了、00:05の日次集計を確認。メール初期値08:00、プッシュ20:00、利用者による有効化が必要。確認時のメール登録と配信は各0件。実機受信・同期と効果測定は未確認。計画書34版・調査資料27版に反映。
+
+## 2026-12-27　習慣化機能を本番公開
+
+- 既存の作業ツリーを維持し、公開用の .states/habits-release でPR #9を統合。main 311bf152、検証版 db5b7161。CI成功。既存の作業ツリーから直接再配信しない。
+- 検証・本番に習慣化SQLと通知関数を反映。本番では習慣化SQLと tools/habits/vault.sql をまとめて適用。保守用アカウントの試験をロールバックし、残存カード0件。追加4列を除き全利用者のバックアップ内容が一致。本番配信10ファイル、認証拒否3例、health_check.py と5分ジョブの成功を確認。
+- プッシュは利用者が端末登録と有効化を行う。鍵ペアはVault内で管理し、定時処理からは使い捨てコードで起動。日本時間0時5分の記録は初回自動実行未確認。専用Gmail開設済み。Git管理外の .states/mail-setup.gs はアカウント照合・接続確認・定時処理の重複防止を模擬検証済み。prepareReminders の照合用IDに対応するサーバー側の認証と check 応答、Apps Scriptの承認、送信設定、Web再配信、実機受信・同期、効果測定が残る。計画書32版・調査資料26版に反映。
 
 ## 2026-12-27　習慣化機能のローカル実装・検証
 
 - 作業ツリーの既存差分を維持。Web画面、統計、通知設定、Web Push用の静的ファイルと `supabase/migrations/20261221010000_habits.sql`、`supabase/functions/habit-reminders/`、`tools/habits/` を追加・更新。既存の未追跡ファイルを含むため、公開用の差分を分離する際は直近の公開版と照合する。
 - 先取り分の補充では元の問題を候補から除いた。日次と自由の重複、原文内の持ち越し、週境界、自動出題、先取り前後の件数、送信枠、端末解除、履歴の復元を隔離検証。Python標準チェック73件、Corepack経由のnpm test 18件（過去の隔離バックアップ復元を含む）、npm run build、Denoの模擬送信1件、Chromium 1228のブラウザー機能39件が成功。最終のカレンダー修正は3画面で再確認。
 - 速度試験は開発サーバーで120秒超過。架空応答を使うローカルViteプレビューで同じ試験が成功（p95は日次1338ms、自由1941ms、評価235ms）。公開先や実機の測定値ではない。
-- 外部環境は未変更。専用Gmail作成、権限付与、実DB・関数・定時処理の適用、iPhoneとPCへの受信・同期、配信と公開は未実施。準備・停止は `tools/habits/README.md` を参照。未訪問日の記録には定時処理の稼働が必要。
+- ローカル試験時点では外部環境は未変更。専用Gmail作成、権限付与、実DB・関数・定時処理の適用、iPhoneとPCへの受信・同期、配信と公開は未実施。準備・停止は `tools/habits/README.md` を参照。未訪問日の記録には定時処理の稼働が必要。
 
-## 重要度別の出題とカード管理（Issue #7）
+## 2026-12-16　Web版の重要度別出題とカード管理
 
-- 新規割当の穴数、苦手・未出題の配分、一覧と一括編集、旧版整理を実装。変更点とローカルの検証は CODE_AUDIT.md を参照。
-- 公開前にDB差分 20261216010000_ranked_review.sql を検証環境で確認する。公開実績と残る確認事項はIssue #7で追跡する。
+- 作業前のmainは手元のorigin/mainより8コミット古い。Webの既存差分を比較して7fc65c8相当の実装を基準に改修。ブランチやインデックスを変更していない。web/、追加SQL、追加テストは未追跡のため、今後の反映時は対象ファイルを確認する。
+- 日次の新規割当だけに20〜100％を適用。選択したカードの訂正を維持し、未出題と苦手箇所を配分。管理の一覧・詳細、一括編集、各画面と移行前バックアップを改善。旧Streamlitの画面を削除し、旧URLの案内を残した。旧画面の退避先はGit管理外の .states/legacy-before-1216.zip。
+- Python 73件、Web 11件、通常ブラウザー33件と別枠の速度試験1件、ビルドが成功。詳細は CODE_AUDIT.md。画面例は .states/verified-list-*.png。
+- [Issue #7](https://github.com/shusuke-appdev/AI-powered-memorization-app/issues/7) 完了。分離した .states/rank-release の [PR #8](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/8) をマージした。main・公開中の release.json・配信用の複製は b97bb38c。PR CI 49777177857、main CI 49820691396、公開後のHealth Check 49823828594が成功。元の作業ツリーは既存の未コミット差分を保全し、origin/mainを更新。
+- 検証環境を再開し、ranked_reviewを検証 20261216142832、本番 20261216144446 として適用。リポジトリの20261216010000_ranked_review.sqlと両環境のSQLが一致した。履歴番号の違いに注意し、重複適用しない。公開前の .states/release-rehearsal/rank-preflight-20261216T103723Z.json を隔離復元し、公開後も3利用者分の内容が一致した。原文545件、カード2,727枚、復習229件、旧割当1,930件。
+- 検証・本番の専用アカウントでDB関数を試験し、途中保存、再送、一括編集、割当固定、次回の穴数を確認。試験をロールバックし残留0件。公開直後の初回確認は失敗。再試験で6経路、旧URL転送2件、静的ファイル5件、Google入口と匿名拒否が成功。公開版のPC幅とスマホ幅で架空応答を使った操作10件も成功。本人のGoogleログインと実機2台での同期は未実施。
 
 ## 1穴ずつの演習と運用改修（2026-11-19）
 
@@ -20,13 +46,41 @@
 - Python標準チェック98件、Web・隔離DB・本番バックアップの隔離復元9件、ブラウザー21件。390pxの通信・CPU制限下で20回測った95パーセンタイルは、日次復習6.21秒 → 1.40秒、自由演習6.20秒 → 1.85秒、穴評価の画面更新0.24秒。
 - 無料の検証用Supabaseに追加マイグレーション `20261119025151` と `20261119030016` を適用。架空の原文545件・カード2,727枚で初回JSONは日次復習1,281 B、自由演習22,695 B。測定用の利用者・招待・原文・カードはいずれも残留0件。現行の検証・本番WebはHTTP 200、Googleプロバイダーは有効、匿名の学習RPCは401。
 - 本番の最新バックアップをGit管理外の `.states/release-rehearsal/refinement-preflight-20261119T025813Z.json` に保存。SHA-256 は `944e190f0af859531b7435fb532ad116de381c32a0fe158ffbaa2be3a5224aa8`。3利用者分をそれぞれ空の隔離DBに復元し、原文545件、カード2,727枚、Web復習129件、旧割当1,930件を含む内容が一致した。本番の公開設定・DBに変更は加えていない。
-- GitHubへの反映とCI通過後の本番配信を承認済み。[Issue #3](https://github.com/shusuke-appdev/AI-powered-memorization-app/issues/3) で配信の照合とPC・スマホでの確認を管理する。
-
-## 継続中
-
-- 新Web版の実Supabaseでの認証検証、Google招待設定、本番データ移行と公開は未実施。Google Cloudはユーザー本人の2段階認証の有効化を要求し、Cloudflareはログインが必要。本番DBと公開設定には変更なし。手順は `web/README.md`。
+- GitHub反映・CI通過後の配信・専用Googleアカウントの紐付けは承認済み。[Issue #3](https://github.com/shusuke-appdev/AI-powered-memorization-app/issues/3) と [PR #4](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/4) を作成。GitHub上の `cf43047` のソースが手元のコミットと一致することを照合した。検証用の配信ZIPを組み立て、マニフェストと5ファイルのSHA-256を照合した。
+- [PRのCI](https://github.com/shusuke-appdev/AI-powered-memorization-app/actions/runs/44495016032) と [マージ後のCI](https://github.com/shusuke-appdev/AI-powered-memorization-app/actions/runs/44495547786) のPython・Webジョブは成功。`main` の `a8c879e` を取得し、検証済みのソースと一致することを確認。本番用ZIPは `.states/release-rehearsal/memorization-production-a8c879e.zip`。マニフェスト、5ファイルのハッシュ、同一内容の直接URL用HTML、本番DBへの接続先を照合した。
+- Cloudflareの本人認証を通過。WranglerのバージョンAPIは403だったため、Cloudflareの公式手順で既存の検証Workerへ配信した。検証版 `cf43047` の主要6 URL、静的ファイル5件のハッシュ、旧URLの転送2件、Googleログイン設定、匿名拒否を照合した。切り戻し用の旧検証・本番ZIPは更新前の配信と一致していた。
+- 検証Supabaseに専用Googleアカウントを招待し、空の `codex-maintenance` を用意した。本人の初回ログイン後に紐付ける。Cloudflareの403 / 1010を受けた監視を修正し、新しい監視処理が現在の検証版で成功することを確認した。本番の元データを再取得し、隔離復元済みのバックアップと一致することを確認。Issue #3は継続中。
+- 監視を修正した [PR #5](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/5) のCIと [マージ後のCI](https://github.com/shusuke-appdev/AI-powered-memorization-app/actions/runs/44499094464) は成功。本番用の最新配信ZIPは `.states/release-rehearsal/memorization-production-f919bcb.zip`。監視以外の配信ファイルは照合済みの旧候補と一致する。Chromeで検証版からGoogle認証の入口まで確認。専用アカウントの初回ログインから再開する。
+- 検証専用Googleアカウントの初回ログインを確認し、専用の `codex-maintenance` に紐付けた。架空の原文「実機確認用・3つの穴」1件と当日期日のカード1枚を作成。PCで①◯・②△、スマホで③×、両端末の完了と次回復習日を確認する手順を案内した。本番のCloudflare認証と最新ZIPのハッシュを再確認した。
+- 検証版でPCの①◯・②△からスマホの③×へ引き継げることを確認。DBの確定結果は3穴・次回11月20日で、両端末の画面とも一致。試験後に架空原文・カード・復習対象・履歴の残留0件を確認した。
+- 本番DBに `20261119025151`・`20261119030016` を適用。検証版・リポジトリとSQLのハッシュが一致し、適用後の利用者データ全件も隔離復元済みのバックアップと一致。Cloudflareの既存本番Workerに `f919bcb` を配信し、主要6 URL、配信ハッシュ、旧URL転送、Google認証設定、匿名拒否を照合した。本番の実機確認に向け、専用アカウントの招待まで実施。
+- 本番でもPCで①◯・②△を保存後、スマホで③×を確定し、両端末の完了表示と次回復習日が一致した。DBで11月19日分の3穴と次回11月20日を確認。確認用原文・カード、復習対象、翌日自動生成分を含む割当を削除し、本番・検証の両方で残留0件。本番の原文545件・カード2,727枚を再確認した。
+- 11月20日に公開ヘルスチェックが成功し、稼働版・リモートの `main`・成功したCIが `f919bcb` と一致。[Issue #3](https://github.com/shusuke-appdev/AI-powered-memorization-app/issues/3) を完了として閉じた。
 
 ## 完了済み
+
+### Web版の本番切り替え
+
+- 本番と検証で同じ招待済みGoogleアカウントによる実ログインを確認した。既存の原文・カード・日次割当を持つ唯一の利用者に本人の本番Googleアカウントを紐付けた。公開Auth APIでGoogle有効、招待済みの紐付け1件、匿名学習RPC拒否を再確認した。
+- 旧Streamlit版による原文・カード・日次割当・利用者データへの書き込みをDBで停止した。参照権限とセッションの操作権限を確認した。切り戻し用に元の書き込み権限を戻すSQLを `.states/release-rehearsal/production-restore-legacy-writes.sql` に保管した。Web版で書き込みが始まった後の切り戻しでは、先に新しい復習履歴を保全する。
+- 書き込み停止後の最終スナップショット `production-cutover-snapshot-20261118T101025Z.json` は事前確認と全件一致。SHA-256 は `367cef2aeec3e2f678d60282096f24c24aad33337744dc81e3084c741d50504c`。本番の再生成を1回実行し、原文538件を再生成、形式上の例外7件を維持。新規1,575枚、引き継ぎ39枚、参照保管1,096枚、演習対象1,631枚。
+- 適用後のバックアップ `production-cutover-verified-20261118T101137Z.json` で、原文545件の本文、移行前のカード1,152枚の問題・答え・復習状態・お気に入り、旧日次割当1,930件を照合した。SHA-256 は `55feb4166ff064ea7eadaed565e3ac67c6dcc94587138cc7f081009969a843f0`。本番バックアップはいずれもGit管理外の `.states/release-rehearsal/` に保管した。
+- [本番Web版](https://memorization-web.shusukekitaoka1635.workers.dev) の7 URLがHTTP 200。実ブラウザーでカード管理、本日のノルマ、自由演習545件、タイプ指定504件への絞り込みと、2穴それぞれの◯・△・×を確認した。利用者の評価を保存せず、自由演習の条件画面へ戻した。旧版は参照用。無料プランで公開した。
+
+### 本番反映までの準備と検証
+
+- 検証用SupabaseのDB側検証は完了。本番・検証が属するSupabase組織とCloudflare Workersの契約は Free。Google Auth Platformに検証用OAuthクライアント「暗記カード 検証」を作成済み。コールバックは `https://jyxtyxjqcbusgnwpupuj.supabase.co/auth/v1/callback`。
+- 承認後、検証用Supabaseで `study_private.check_invitation` を Before User Created フックとして有効化。検証トップを Site URL とし、トップと6画面を戻り先に登録した。Googleアカウントを1件だけ `study_private.invitations` に保存し、当該アカウントは許可、未招待は403、Authユーザー0件をDBで確認した。
+- 利用者がGoogleのシークレットをSupabaseへ登録。公開Auth APIでGoogleが有効、招待済みアカウント1件のGoogle実ログインとメール確認をDBで確認した。検証用DBに限り、招待済みアカウントを空の学習領域 `staging-google-workspace` へ紐付けた。ブラウザーでログイン状態のまま「本日のノルマ」と「自由演習」を読み込めた。紐付け1件、原文・カード0件を再確認した。
+- Cloudflareの修正版を配信済み。トップと6画面の直接アクセスがすべてHTTP 200で同じアプリを返し、JSは検証用DBを参照し、CSPと `X-Content-Type-Options` が有効であることを確認した。
+- 本番反映の承認後、最新の本番スナップショットを取得して2回読み直し、隔離復元済みのデータと全件一致を確認した。原文545件、カード1,152件、日次割当1,930件。Git管理外の `.states/release-rehearsal/production-preflight-20261118T094508Z.json` に保存。SHA-256 は `b4aaa1c603db50120c8ffec7bfcd75f952ad6c20e765abaf6a265da0c907564b`。
+- 本番DBに2件の加算マイグレーションを適用し、SQLハッシュを照合して管理APIが記録した版をリポジトリの版 `20261116071017` と `20261116071044` に揃えた。既存データの件数、匿名RPC拒否、以前と同じ権限での旧版再生成を確認。`scripts/check.py` は96件、Webの型検査・テスト5件、`scripts/live_smoke.py` は成功し、整備用の原文・カードに残りなし。
+- [PR #2](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/2) をマージし、`main` の先頭が `302b1cda876c9829802444a5d1baf462a3275dbc` と一致することを確認した。[main CI](https://github.com/shusuke-appdev/AI-powered-memorization-app/actions/runs/44280279595) のPython・Webジョブは成功。Webビルド元とDBマイグレーションの26ファイルが `main` と一致した。
+- 本番の新規登録前フック、固定リダイレクト7件、招待1件を設定し、未招待は403。Cloudflareは初回ZIPを自動名 `still-smoke-1cd8` で配信したため予定URLが404だった。本番ビルドとのバイト一致を確認後、Worker名を `memorization-web` に変更し、CSPと本番ビルドの配信を確認した。
+
+### 検証用Supabaseへの適用とドラフトPR（2026-11-18）
+- 無料の検証プロジェクト `AI memorization App Staging` に基礎スキーマと新規マイグレーション2件を適用。架空データで原文保存、途中再開、二重送信、利用者間の分離を実SupabaseのDBで確認し、試験をロールバックした。利用者・カードの残留は0件。公開キーでの匿名RPCは401、Googleプロバイダーは未有効化。検証先を指定したWebビルドは成功。
+- [ドラフトPR #2](https://github.com/shusuke-appdev/AI-powered-memorization-app/pull/2) を作成。[GitHub CI](https://github.com/shusuke-appdev/AI-powered-memorization-app/actions/runs/44210667876) はPythonとWebの両ジョブが成功。ローカルの変更は作業ツリーにも残している。
 
 ### 実データでの隔離移行リハーサル（2026-11-17）
 - 稼働中の本番Supabaseから読み取り専用で原文545件、暗記カード1,152件、日次割当1,930件を取得。本文を含むスナップショットはGit管理外の `.states/release-rehearsal/` に保管。
